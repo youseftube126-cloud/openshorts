@@ -1,3 +1,4 @@
+from vexxo_routes import router as vexxo_router
 from render_engine import render_with_format
 from campaign_ai import analyze_campaign
 from scheduler import add_to_schedule, start_scheduler
@@ -8473,3 +8474,12 @@ async def saasshorts_voices(
 # --- Desktop (no-Docker) build ------------------------------------------------
 # The Windows installer ships the built dashboard and serves it from this same
 # process (the dashboard talks to a relative /api, so no nginx is needed).
+#
+# Order matters: the dashboard mount is a catch-all and StaticFiles answers
+# every non-GET request with 405, so anything registered after it (the vexxo
+# router included) is unreachable. API routers go first; the mount stays last.
+app.include_router(vexxo_router)
+
+_DASHBOARD_DIR = os.environ.get("OPENSHORTS_DASHBOARD_DIR")
+if _DASHBOARD_DIR and os.path.isdir(_DASHBOARD_DIR):
+    app.mount("/", StaticFiles(directory=_DASHBOARD_DIR, html=True), name="dashboard")
