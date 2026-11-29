@@ -16,9 +16,24 @@ export default function CampaignWizard({ onAnalyze, geminiApiKey }) {
         headers: { 'Content-Type': 'application/json', 'X-Gemini-Key': key || '' },
         body: JSON.stringify({ campaign_rules: rules, target_country_tz: country, transcript_text: 'Sample fitness motivation transcript.' })
       });
-      const data = await res.json();
-      if (data.error) setError(data.error);
-      else { setResult(data); if (onAnalyze) onAnalyze(data); }
+      // A non-2xx reply is not always JSON, and FastAPI puts its message in
+      // `detail`, not `error`, so neither can be assumed.
+      const data = await res.json().catch(() => ({}));
+      const detail = typeof data.detail === 'string' ? data.detail : '';
+      const message = detail || (typeof data.error === 'string' ? data.error : '')
+        || (res.ok ? '' : `Request failed (HTTP ${res.status})`);
+      const hasContent = data.target_audience
+        || (Array.isArray(data.best_titles) && data.best_titles.length > 0)
+        || (Array.isArray(data.best_hashtags) && data.best_hashtags.length > 0);
+      if (message) {
+        setError(message);
+      } else if (!hasContent) {
+        // A 200 with none of the fields we render would draw an empty card.
+        setError('Empty response from server');
+      } else {
+        setResult(data);
+        if (onAnalyze) onAnalyze(data);
+      }
     } catch (e) {
       setError(e.message);
     } finally {
