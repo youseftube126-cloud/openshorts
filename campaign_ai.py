@@ -3,6 +3,10 @@ import json
 from datetime import datetime, timezone, timedelta
 from google import genai
 
+# gemini-2.0-flash was shut down by Google. Keep the pipeline's own default
+# and let GEMINI_MODEL override it, like main.py and layout_picker.py do.
+MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite"
+
 def analyze_campaign(transcript_text, campaign_rules, target_countries):
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key: 
@@ -27,7 +31,7 @@ def analyze_campaign(transcript_text, campaign_rules, target_countries):
     
     try:
         response = client.models.generate_content(
-            model='gemini-2.0-flash',
+            model=MODEL,
             contents=prompt,
         )
         text = response.text.strip().replace('```json', '').replace('```', '')
