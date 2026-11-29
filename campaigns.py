@@ -32,7 +32,8 @@ from pydantic import BaseModel
 MAX_SHOTS_IN_PROMPT = 12      # newest screenshots sent to the model per question
 MAX_HISTORY = 20              # previous chat messages replayed to the model
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
-CHAT_MODEL = "gemini-2.5-flash"
+# gemini-2.5-flash is deprecated; use the same switch as campaign_ai.py.
+CHAT_MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite"
 
 
 def _id():
