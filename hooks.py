@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 from ffmpeg_utils import video_encode_args, QUALITY, METADATA_SCRUB, finished_before_crash
 import gpu_decode
+from jsonfile import replace_with_retry
 
 
 def _truncate_bytes(text, max_bytes):
@@ -705,7 +706,7 @@ def materialize(output_dir, hooked_name):
         return True
     json_path, png_path = recipe_paths(output_dir, hooked_name)
     try:
-        with open(json_path) as f:
+        with open(json_path, encoding="utf-8") as f:
             r = json.load(f)
         source = os.path.join(output_dir, os.path.basename(r["source"]))
     except (OSError, ValueError, KeyError, TypeError):
@@ -719,7 +720,13 @@ def materialize(output_dir, hooked_name):
         if result.returncode != 0 and not finished_before_crash(result, [tmp]):
             print(f"⚠️ Could not encode {hooked_name} from its recipe")
             return False
-        os.replace(tmp, path)
+        try:
+            replace_with_retry(tmp, path)
+        except OSError as e:
+            # Windows: the target stayed locked (a reader or a scanner).
+            # The clip keeps rendering, just without the hook overlay.
+            print(f"⚠️ Could not replace {hooked_name}: {e}")
+            return False
         return True
     finally:
         if os.path.exists(tmp):

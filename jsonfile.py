@@ -13,6 +13,25 @@ never a partial one.
 import json
 import os
 import tempfile
+import time
+
+
+def replace_with_retry(src, dst, attempts=3, delay=0.1):
+    """os.replace, retried: Windows can hold the destination open for a moment.
+
+    POSIX renames atomically and never fails for this reason. On Windows a
+    reader (the dashboard polling the metadata) or the antivirus can hold the
+    target open, and the rename raises PermissionError (WinError 5/32). The
+    holders are readers, so a tenth of a second is enough.
+    """
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(delay)
 
 
 def write_json_atomic(path, data, **dump_kwargs):
@@ -26,7 +45,7 @@ def write_json_atomic(path, data, **dump_kwargs):
                                prefix=f".{os.path.basename(path)}.",
                                suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, **dump_kwargs)
         # mkstemp creates the file 0600; keep the mode the file already had
         # (what open(path, 'w') would have kept). Not via os.umask: it is
@@ -36,7 +55,7 @@ def write_json_atomic(path, data, **dump_kwargs):
         except FileNotFoundError:
             mode = 0o644
         os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     except BaseException:
         try:
             os.remove(tmp)
