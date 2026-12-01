@@ -89,10 +89,23 @@ OUTPUT — RETURN ONLY VALID JSON (no markdown, no comments). Order clips by pre
 }}
 """
 
-# Load the YOLO model once (Keep for backup or scene analysis if needed)
-# YOLO_MODEL_PATH lets deployments point at a pre-downloaded weights file so a
-# volume mounted over the workdir doesn't trigger a re-download at startup.
-model = YOLO(os.environ.get("YOLO_MODEL_PATH", "yolov8n.pt"))
+# Load YOLO on first use: YOLO() downloads yolov8n.pt (~6 MB) when the file is
+# missing, and every job process imports this module long before it knows
+# whether face detection will ever fall back to YOLO. YOLO_MODEL_PATH still
+# lets deployments point at pre-downloaded weights (a volume over the workdir).
+# The lock: clip workers are threads and two can reach the fallback together.
+_yolo_model = None
+_yolo_lock = threading.Lock()
+
+
+def get_yolo_model():
+    """The person detector, loaded once per process."""
+    global _yolo_model
+    if _yolo_model is None:
+        with _yolo_lock:
+            if _yolo_model is None:
+                _yolo_model = YOLO(os.environ.get("YOLO_MODEL_PATH", "yolov8n.pt"))
+    return _yolo_model
 
 # --- MediaPipe Setup ---
 # Use standard Face Detection (BlazeFace) for speed
@@ -472,9 +485,10 @@ def detect_person_yolo(frame):
     ORIGINAL frame coordinates (inference runs on a downscaled copy).
     """
     small, scale = _detection_frame(frame)
-    # Use the globally loaded model
+    # Load (and download) outside DETECT_LOCK so the other clips keep detecting.
+    person_model = get_yolo_model()
     with DETECT_LOCK:
-        results = model(small, verbose=False, classes=[0]) # class 0 is person
+        results = person_model(small, verbose=False, classes=[0]) # class 0 is person
 
     if not results:
         return None
