@@ -45,6 +45,12 @@ def _prepare_env():
     # become clips (see smart_download.py). Set OPENSHORTS_SMART_DOWNLOAD=0 in
     # the environment to download whole videos as before.
     os.environ.setdefault("OPENSHORTS_SMART_DOWNLOAD", "1")
+    # Desktop defaults for a 16 GB / 4 GB-VRAM machine: one job at a time, two
+    # clips inside it, and no VRAM gate (the bundled torch is the CPU wheel, so
+    # the card never has to be free). setdefault: the environment always wins.
+    os.environ.setdefault("MAX_CONCURRENT_JOBS", "1")
+    os.environ.setdefault("CLIP_WORKERS", "2")
+    os.environ.setdefault("GPU_MIN_FREE_MB", "1500")
     # Campaigns (videos, analytics screenshots, chat) live outside app\ so an
     # update of the program never touches them.
     os.environ.setdefault("OPENSHORTS_DATA_DIR", str(INSTALL / "data"))
