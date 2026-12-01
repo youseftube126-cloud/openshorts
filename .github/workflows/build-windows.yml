@@ -25,7 +25,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist\VexxoClip\app | Out-Null
-          robocopy . dist\VexxoClip\app /E /XD .git .github node_modules dist installer output uploads tests screenshots osrender render-service __pycache__ /XF *.mp4 *.gif /NFL /NDL /NJH /NJS | Out-Null
+          # data: the campaigns db of whoever ran the build; fix_*.py and campaign_test.html:
+          # local patch scripts; *.lnk: desktop shortcuts. None belong in the installer.
+          robocopy . dist\VexxoClip\app /E /XD .git .github node_modules dist installer output uploads tests screenshots osrender render-service __pycache__ data /XF *.mp4 *.gif *.lnk fix_*.py campaign_test.html /NFL /NDL /NJH /NJS | Out-Null
           # the dashboard build output lives in dashboard\dist: copy it back (robocopy skipped every "dist")
           New-Item -ItemType Directory -Force dist\VexxoClip\app\dashboard\dist | Out-Null
           Copy-Item -Recurse -Force dashboard\dist\* dist\VexxoClip\app\dashboard\dist\
