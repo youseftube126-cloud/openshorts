@@ -8,7 +8,7 @@ export default function AIObserverChat({ logs, transcript, geminiApiKey }) {
         const key = geminiApiKey || localStorage.getItem('geminiKey_v1') || localStorage.getItem('gemini_key');
         const res = await fetch('/api/vexxo/observer', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Gemini-Key': key || '' },
+            headers: { 'Content-Type': 'application/json', 'X-Gemini-Key': key || '', 'X-Vexxo-Key': localStorage.getItem('vexxo_llm_key_v1') || '' },
             body: JSON.stringify({ logs, transcript })
         });
         const data = await res.json();

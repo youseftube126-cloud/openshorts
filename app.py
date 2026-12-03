@@ -3636,6 +3636,8 @@ async def process_endpoint(
     auto_hook_style: Optional[str] = Form(None),
     thumbnail_session_id: Optional[str] = Form(None),
     captions: Optional[str] = Form(None),
+    format_id: Optional[str] = Form(None),
+    format_style: Optional[str] = Form(None),
     upload_id: Optional[str] = Form(None),
     max_minutes: Optional[str] = Form(None),
     source_start: Optional[str] = Form(None),
@@ -3670,6 +3672,8 @@ async def process_endpoint(
         auto_hook_style = body.get("auto_hook_style")
         thumbnail_session_id = body.get("thumbnail_session_id")
         captions = body.get("captions")
+        format_id = body.get("format_id")
+        format_style = body.get("format_style")
         upload_id = body.get("upload_id")
         max_minutes = body.get("max_minutes")
         source_start = body.get("source_start")
@@ -3771,6 +3775,22 @@ async def process_endpoint(
     env.update(chosen)
     if chosen:
         print(f"[layouts] job={job_id} enabled={sorted(chosen)}")
+
+    # Video Format picked on the create screen. Until now `format_id` travelled
+    # from the dashboard and died here: the renderer never saw it, so every look
+    # produced the same default captions. The style goes to the job process as
+    # JSON; subtitles.py merges it into AUTO_CAPTION_STYLE at import.
+    try:
+        import subtitles as _clip_subs
+        fmt_style = _clip_subs.resolve_clip_format(format_id, format_style)
+    except Exception as e:
+        fmt_style = None
+        print(f"[format] ignored ({type(e).__name__}: {e})")
+    if fmt_style:
+        env["AUTO_CAPTION_STYLE_JSON"] = json.dumps(fmt_style)
+        print(f"[format] job={job_id} id={format_id or 'custom'} "
+              f"font={fmt_style['font_name']} size={fmt_style['font_size']} "
+              f"effect={fmt_style['effect']}")
 
     # Auto-hook: burn each clip's Gemini hook text during the render. Off when
     # the field is absent, so API/MCP/webhook callers keep their old output

@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import subprocess
@@ -287,6 +288,77 @@ CAPTION_PRESETS = {
               "max_chars": 12},
 }
 
+# The "Video Format" buttons on the create screen only ever sent ``format_id``:
+# /api/process ignored it, so every look rendered the same default captions.
+# These are the same ids as dashboard/src/components/FormatSelector.jsx, each a
+# patch over AUTO_CAPTION_STYLE. A format the AI creates in the studio has no
+# id here; it travels as ``format_style`` and style_from_ai_format() maps it.
+CLIP_FORMATS = {
+    "podcast_vertical": {
+        "name": "Podcast",
+        "style": {"font_name": "Anton", "font_size": 44,
+                  "font_color": "#FFFFFF", "highlight_color": "#FFE500",
+                  "effect": "pop", "uppercase": True, "border_width": 4,
+                  "max_chars": 16},
+    },
+    # Calmer, dimmed base text: the frame's motion carries the clip.
+    "cinematic_kinetic": {
+        "name": "Cinematic",
+        "style": {"font_name": "Montserrat ExtraBold", "font_size": 42,
+                  "font_color": "#FFFFFF", "highlight_color": "#FFFFFF",
+                  "effect": "pop", "uppercase": True, "border_width": 3,
+                  "base_opacity": 0.65, "max_chars": 10},
+    },
+    # No outline, soft shadow, sentence case.
+    "minimalist_word": {
+        "name": "Minimalist",
+        "style": {"font_name": "Montserrat ExtraBold", "font_size": 34,
+                  "font_color": "#FFFFFF", "highlight_color": "#FFFFFF",
+                  "effect": "none", "uppercase": False, "border_width": 0,
+                  "shadow": 2, "base_opacity": 0.7, "max_chars": 12},
+    },
+    # Serif, warm white, fewer words: quotes rather than hype.
+    "deep_quote": {
+        "name": "Deep Quote",
+        "style": {"font_name": "Noto Serif", "font_size": 36,
+                  "font_color": "#FFF8E7", "highlight_color": "#FFD166",
+                  "effect": "none", "uppercase": False, "border_width": 2,
+                  "max_chars": 18, "max_duration": 2.2},
+    },
+    # Big Anton, red active word on a solid box.
+    "raw_motivational": {
+        "name": "Raw Motivational",
+        "style": {"font_name": "Anton", "font_size": 54,
+                  "font_color": "#FFFFFF", "highlight_color": "#FF3B30",
+                  "effect": "highlight", "uppercase": True, "border_width": 4,
+                  "max_chars": 9},
+    },
+    # Two speakers: the SPLIT seam already re-anchors words via layout_ranges;
+    # this only keeps the caption itself shorter and violet.
+    "two_speaker": {
+        "name": "2 Speakers",
+        "style": {"font_name": "Montserrat ExtraBold", "font_size": 38,
+                  "font_color": "#FFFFFF", "highlight_color": "#7C3AED",
+                  "effect": "highlight", "uppercase": True, "border_width": 3,
+                  "max_chars": 10},
+    },
+}
+
+_HEX6_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+_HEX3_RE = re.compile(r'^#[0-9a-fA-F]{3}$')
+_EFFECTS = {"none", "glow", "pop", "box", "highlight"}
+_ALIGNMENTS = {"top", "middle", "bottom"}
+# "24px" from a language model means nothing on a 1080x1920 frame: the studio
+# asks for a closed s/m/l and the renderer gets a size that fits the frame.
+_SIZE_MAP = {"s": 34, "small": 34, "m": 44, "medium": 44,
+             "l": 54, "large": 54, "xl": 62, "xlarge": 62}
+_COLOR_NAMES = {
+    "white": "#FFFFFF", "black": "#000000", "red": "#FF0000",
+    "yellow": "#FFE500", "green": "#22C55E", "blue": "#3B82F6",
+    "orange": "#F97316", "purple": "#7C3AED", "pink": "#EC4899",
+    "gold": "#FFD166",
+}
+
 # Characters per line at font size 44, per font (Anton is condensed,
 # Montserrat wide). Mirrors lineBudget in SubtitleModal.jsx.
 _LINE_CHARS = {"Anton": 16, "Montserrat ExtraBold": 9, "Impact": 16}
@@ -568,6 +640,159 @@ def _sanitize_font_name(name):
     ASS override fields (commas/braces/backslashes) into force_style."""
     cleaned = _FONT_NAME_RE.sub('', str(name or '')).strip()
     return cleaned or "Verdana"
+
+
+def _color_or(value, fallback):
+    text = str(value or "").strip()
+    if _HEX6_RE.match(text):
+        return text.upper()
+    if _HEX3_RE.match(text):
+        return "#" + "".join(ch * 2 for ch in text[1:]).upper()
+    return _COLOR_NAMES.get(text.lower(), fallback)
+
+
+def _bool_or(value, default):
+    """Model JSON is not always typed: "false" must not become True."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    text = str(value if value is not None else "").strip().lower()
+    if text in {"true", "yes", "on", "1"}:
+        return True
+    if text in {"false", "no", "off", "0"}:
+        return False
+    return default
+
+
+def _font_from_ai(value):
+    """One of the three bundled families, so libass never falls back blindly.
+
+    Arial/Helvetica have no file in fonts/, and the AI names them constantly.
+    """
+    text = str(value or "").lower()
+    if any(k in text for k in ("anton", "impact", "condensed", "oswald", "bebas")):
+        return "Anton"
+    if any(k in text for k in ("serif", "georgia", "times", "playfair", "noto")):
+        return "Noto Serif"
+    return "Montserrat ExtraBold"
+
+
+def _effect_from_ai(value):
+    text = str(value or "").lower()
+    if any(k in text for k in ("highlight", "box", "pill", "block")):
+        return "highlight"
+    if any(k in text for k in ("glow", "neon", "shine")):
+        return "glow"
+    if any(k in text for k in ("pop", "bounce", "scale", "zoom", "kinetic",
+                               "punch")):
+        return "pop"
+    return "none"
+
+
+def style_from_ai_format(data):
+    """Map the studio's free-LLM JSON onto the caption-style fields."""
+    data = data if isinstance(data, dict) else {}
+    captions = data.get("captions") if isinstance(data.get("captions"), dict) else data
+    font = _font_from_ai(captions.get("font"))
+    size_key = str(captions.get("size") or "").strip().lower()
+    if size_key in _SIZE_MAP:
+        size = _SIZE_MAP[size_key]
+    else:
+        size = int(_clamp_number(captions.get("font_size"), 18, 90, 44))
+    return {
+        "font_name": font,
+        "font_size": size,
+        "font_color": _color_or(captions.get("text_color")
+                                or captions.get("primary_color"), "#FFFFFF"),
+        "highlight_color": _color_or(captions.get("highlight_color"), "#FFE500"),
+        "effect": _effect_from_ai(captions.get("animation")
+                                  or captions.get("effect")),
+        "alignment": captions.get("position") or captions.get("alignment"),
+        "uppercase": _bool_or(captions.get("uppercase"), True),
+        "max_chars": line_budget(font, size),
+        "reveal": _bool_or(captions.get("reveal"), False),
+        "shadow": int(_clamp_number(captions.get("shadow"), 0, 6, 0)),
+        "border_width": int(_clamp_number(captions.get("outline"), 0, 10, 4)),
+    }
+
+
+def sanitize_caption_style(patch):
+    """A complete, clamped style: unknown keys and out-of-range values dropped."""
+    out = dict(AUTO_CAPTION_STYLE)
+    if not isinstance(patch, dict):
+        return out
+    if "font_name" in patch:
+        out["font_name"] = _sanitize_font_name(patch["font_name"])
+    if "font_size" in patch:
+        out["font_size"] = int(_clamp_number(patch["font_size"], 18, 90, 44))
+    for key in ("font_color", "highlight_color", "border_color"):
+        if key in patch:
+            out[key] = _color_or(patch[key], out[key])
+    if str(patch.get("alignment")) in _ALIGNMENTS:
+        out["alignment"] = patch["alignment"]
+    if str(patch.get("effect")) in _EFFECTS:
+        out["effect"] = patch["effect"]
+    if "border_width" in patch:
+        out["border_width"] = int(_clamp_number(patch["border_width"], 0, 10, 4))
+    if "base_opacity" in patch:
+        out["base_opacity"] = round(
+            _clamp_number(patch["base_opacity"], 0.05, 1.0, 1.0), 3)
+    if "uppercase" in patch:
+        out["uppercase"] = _bool_or(patch["uppercase"], out["uppercase"])
+    if "reveal" in patch:
+        out["reveal"] = _bool_or(patch["reveal"], out.get("reveal", False))
+    if "max_chars" in patch:
+        out["max_chars"] = int(_clamp_number(patch["max_chars"], 1, 30, 16))
+    if "max_duration" in patch:
+        out["max_duration"] = round(
+            _clamp_number(patch["max_duration"], 0.4, 4.0, 1.4), 2)
+    if "shadow" in patch:
+        out["shadow"] = int(_clamp_number(patch["shadow"], 0, 6, 0))
+    return out
+
+
+def resolve_clip_format(format_id, custom_style=None):
+    """The caption style a create-screen format stands for, or None.
+
+    ``custom_style`` is the studio's JSON (dict or JSON string) and wins over
+    the id, which for a generated format is just ``custom_<ts>``.
+    """
+    if custom_style:
+        data = custom_style
+        if isinstance(data, str):
+            try:
+                data = json.loads(data)
+            except ValueError:
+                data = None
+        if isinstance(data, dict):
+            return sanitize_caption_style(style_from_ai_format(data))
+    entry = CLIP_FORMATS.get(str(format_id or ""))
+    if not entry:
+        return None
+    return sanitize_caption_style(entry["style"])
+
+
+def apply_caption_style_env():
+    """Merge AUTO_CAPTION_STYLE_JSON (set by /api/process) over the defaults.
+
+    Every clip run is a new process, so reading this once at import is enough
+    and one job's format cannot leak into the next.
+    """
+    raw = os.environ.get("AUTO_CAPTION_STYLE_JSON", "").strip()
+    if not raw:
+        return
+    try:
+        patch = json.loads(raw)
+    except ValueError:
+        return
+    if isinstance(patch, dict):
+        AUTO_CAPTION_STYLE.update(sanitize_caption_style(patch))
+
+
+# /api/process sets this in the child's environment before the job starts, so
+# importing this module inside a job is what applies the chosen format.
+apply_caption_style_env()
 
 
 def subtitles_filter(srt_path, alignment=2, fontsize=16,

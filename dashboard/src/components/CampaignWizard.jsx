@@ -13,7 +13,7 @@ export default function CampaignWizard({ onAnalyze, geminiApiKey }) {
       const key = geminiApiKey || localStorage.getItem('geminiKey_v1') || localStorage.getItem('gemini_key');
       const res = await fetch('/api/vexxo/campaign_analyze', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Gemini-Key': key || '' },
+        headers: { 'Content-Type': 'application/json', 'X-Gemini-Key': key || '', 'X-Vexxo-Key': localStorage.getItem('vexxo_llm_key_v1') || '' },
         body: JSON.stringify({ campaign_rules: rules, target_country_tz: country, transcript_text: 'Sample fitness motivation transcript.' })
       });
       // A non-2xx reply is not always JSON, and FastAPI puts its message in

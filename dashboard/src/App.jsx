@@ -33,6 +33,7 @@ import { useAuth } from './contexts/AuthContext';
 import AIObserverChat from './components/AIObserverChat';
 import AIFormatStudio from './components/AIFormatStudio';
 import FormatSelector from './components/FormatSelector';
+import GroqKeyInput from './components/GroqKeyInput';
 import CampaignWizard from './components/CampaignWizard';
 
 // Vexxo Clip logo mark: gradient tile with a split "V".
@@ -321,6 +322,30 @@ function App() {
 
   const [apiKey, setApiKey] = useState(localStorage.getItem('gemini_key') || '');
   const [formatId, setFormatId] = useState('podcast_vertical');
+  // Formats made in AI Format Studio: {id, name, style}. They live beside the
+  // six built-ins in the Video Format list; the create request sends the one
+  // picked as `format_style` so the burned captions really change.
+  const [customFormats, setCustomFormats] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('vexxo_formats_v1') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const addCustomFormat = (data) => {
+    const entry = {
+      id: `custom_${Date.now()}`,
+      name: (data && data.name) || 'Custom format',
+      style: data,
+    };
+    setCustomFormats((prev) => {
+      const next = [...prev, entry].slice(-8);
+      try { localStorage.setItem('vexxo_formats_v1', JSON.stringify(next)); } catch { /* full */ }
+      return next;
+    });
+    setFormatId(entry.id);
+  };
   const [campaignData, setCampaignData] = useState(null);
   // The campaign new clips are added to (set from the Campaigns tab).
   const [activeCampaignId, setActiveCampaignIdRaw] = useState(localStorage.getItem('active_campaign') || '');
@@ -1204,8 +1229,11 @@ function App() {
 
       // Advanced generation controls: only sent when the user set them, so the
       // default request stays byte-identical to the pre-feature one.
+      const customFormat = customFormats.find((f) => f.id === formatId);
       const advanced = {
         format_id: formatId,
+        // A generated format has no server-side recipe: send it as JSON.
+        format_style: customFormat ? JSON.stringify(customFormat.style) : null,
         target_clips: data.targetClips || null,
         clip_min_seconds: data.clipMinSeconds || null,
         clip_max_seconds: data.clipMaxSeconds || null,
@@ -1752,6 +1780,7 @@ function App() {
               ) : (
                 <>
               <KeyInput onKeySet={setApiKey} savedKey={apiKey} />
+              <GroqKeyInput />
 
               <div className="card p-4 sm:p-6 mt-8">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -2137,10 +2166,10 @@ function App() {
                 </div>
 
                 <MediaInput onProcess={handleProcess} isProcessing={status === 'processing'} />
-                <AIObserverChat logs={logs} transcript={results?.transcript} />
-                <AIFormatStudio />
+                <AIObserverChat logs={logs} transcript={results?.transcript} geminiApiKey={apiKey} />
+                <AIFormatStudio geminiApiKey={apiKey} onCreate={addCustomFormat} />
                 <div className="mt-6 max-w-xl mx-auto w-full">
-                  <FormatSelector selected={formatId} onSelect={setFormatId} />
+                  <FormatSelector selected={formatId} onSelect={setFormatId} formats={customFormats} />
                   <CampaignWizard onAnalyze={(data) => setCampaignData(data)} geminiApiKey={apiKey} />
                 </div>
 
